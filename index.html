@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>家事紀錄</title>
+  <!-- 支援加到 iPhone / Android 主畫面全螢幕顯示 -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="家事紀錄" />
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen pb-24 select-none">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-white shadow-sm sticky top-0 z-10 px-4 py-3 flex justify-between items-center">
+    <h1 class="text-xl font-bold text-slate-900">家事時間紀錄</h1>
+    <button onclick="toggleAddModal()" class="bg-blue-600 text-white text-sm px-3.5 py-2 rounded-full font-medium active:scale-95 transition">
+      ＋ 新增項目
+    </button>
+  </header>
+
+  <!-- 家事清單區 -->
+  <main class="max-w-md mx-auto p-4 space-y-3" id="taskList">
+    <div class="text-center text-slate-400 py-10">載入資料中...</div>
+  </main>
+
+  <!-- 新增家事彈出視窗（手機底部抽屜式設計） -->
+  <div id="addModal" class="fixed inset-0 bg-black/50 hidden items-end justify-center z-20">
+    <div class="bg-white w-full max-w-md rounded-t-2xl p-6 space-y-4 animate-slide-up">
+      <div class="flex justify-between items-center">
+        <h2 class="text-lg font-bold">新增家事項目</h2>
+        <button onclick="toggleAddModal()" class="text-slate-400 text-2xl leading-none">&times;</button>
+      </div>
+      <div>
+        <label class="block text-sm text-slate-600 mb-1">家事名稱</label>
+        <input id="taskName" type="text" placeholder="例：換床單、清排水孔" 
+          class="w-full border border-slate-300 rounded-xl px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-blue-500" />
+      </div>
+      <div>
+        <label class="block text-sm text-slate-600 mb-1">建議間隔天數</label>
+        <input id="taskCycle" type="number" inputmode="numeric" value="14" 
+          class="w-full border border-slate-300 rounded-xl px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-blue-500" />
+      </div>
+      <button onclick="addTask()" 
+        class="w-full bg-blue-600 text-white py-3.5 rounded-xl font-semibold text-base active:bg-blue-700">
+        儲存並設為今天完成
+      </button>
+    </div>
+  </div>
+
+  <!-- Firebase SDK (使用模組化版本) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+    // 【步驟 1】請將下方替換為你自己的 Firebase 專案設定
+    const firebaseConfig = {
+      apiKey: "AIzaSyDCYKIKagivMLMP5XSX4v4lRZ5FLZqWAjg",
+  authDomain: "my-chores-9ce51.firebaseapp.com",
+  projectId: "my-chores-9ce51",
+  storageBucket: "my-chores-9ce51.firebasestorage.app",
+  messagingSenderId: "254621546797",
+  appId: "1:254621546797:web:ff6dc57acd5435b2487ba4"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const tasksCol = collection(db, "chores");
+
+    // 取得台灣當地日期字串 (YYYY-MM-DD)
+    function getTodayStr() {
+      const d = new Date();
+      const offset = d.getTimezoneOffset() * 60000;
+      return new Date(d - offset).toISOString().split('T')[0];
+    }
+
+    function calcDaysAgo(dateStr) {
+      if (!dateStr) return 0;
+      const last = new Date(dateStr + "T00:00:00");
+      const today = new Date(getTodayStr() + "T00:00:00");
+      return Math.floor((today - last) / (1000 * 60 * 60 * 24));
+    }
+
+    // 即時監聽雲端資料變動並自動排序
+    onSnapshot(tasksCol, (snapshot) => {
+      const tasks = [];
+      snapshot.forEach(docSnap => {
+        tasks.push({ id: docSnap.id, ...docSnap.data() });
+      });
+
+      // 排序邏輯：逾期比例越高的排越上面
+      tasks.sort((a, b) => {
+        const ratioA = calcDaysAgo(a.lastDone) / (a.cycleDays || 14);
+        const ratioB = calcDaysAgo(b.lastDone) / (b.cycleDays || 14);
+        return ratioB - ratioA;
+      });
+
+      renderTasks(tasks);
+    });
+
+    // 掛載全域函式供 HTML 按鈕呼叫
+    window.toggleAddModal = () => {
+      const modal = document.getElementById('addModal');
+      modal.classList.toggle('hidden');
+      modal.classList.toggle('flex');
+    };
+
+    window.addTask = async () => {
+      const nameInput = document.getElementById('taskName');
+      const cycleInput = document.getElementById('taskCycle');
+      const name = nameInput.value.trim();
+      const cycleDays = parseInt(cycleInput.value) || 14;
+      if (!name) return;
+
+      await addDoc(tasksCol, {
+        name,
+        lastDone: getTodayStr(),
+        cycleDays
+      });
+      nameInput.value = '';
+      toggleAddModal();
+    };
+
+    window.markDoneToday = async (id) => {
+      await updateDoc(doc(db, "chores", id), {
+        lastDone: getTodayStr()
+      });
+    };
+
+    window.updateDate = async (id, newDate) => {
+      if (!newDate) return;
+      await updateDoc(doc(db, "chores", id), {
+        lastDone: newDate
+      });
+    };
+
+    window.deleteTask = async (id, name) => {
+      if (!confirm(`確定要刪除「${name}」嗎？`)) return;
+      await deleteDoc(doc(db, "chores", id));
+    };
+
+    function renderTasks(tasks) {
+      const listEl = document.getElementById('taskList');
+      if (tasks.length === 0) {
+        listEl.innerHTML = '<div class="text-center text-slate-400 py-10">目前沒有項目，點右上角新增吧！</div>';
+        return;
+      }
+
+      listEl.innerHTML = tasks.map(task => {
+        const daysAgo = calcDaysAgo(task.lastDone);
+        const isOverdue = daysAgo >= task.cycleDays;
+        const isWarning = daysAgo >= task.cycleDays * 0.75;
+
+        const borderClass = isOverdue ? 'border-l-4 border-red-500' : (isWarning ? 'border-l-4 border-amber-400' : 'border-l-4 border-emerald-500');
+        const badgeClass = isOverdue ? 'bg-red-100 text-red-700' : (isWarning ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700');
+
+        return `
+          <div class="bg-white p-4 rounded-2xl shadow-sm ${borderClass} flex items-center justify-between gap-3">
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2 mb-1">
+                <h2 class="font-bold text-base text-slate-800 truncate">${task.name}</h2>
+              </div>
+              <div class="flex items-center gap-2 mb-2">
+                <span class="text-xs px-2.5 py-0.5 rounded-full font-semibold ${badgeClass}">
+                  ${daysAgo === 0 ? '今天剛做' : `已過 ${daysAgo} 天`}
+                </span>
+                <span class="text-xs text-slate-400">週期 ${task.cycleDays} 天</span>
+              </div>
+              <div class="flex items-center gap-1.5 text-xs text-slate-500">
+                <span>上次：</span>
+                <input type="date" value="${task.lastDone}" 
+                  onchange="updateDate('${task.id}', this.value)"
+                  class="bg-slate-50 border border-slate-200 rounded px-2 py-1 text-slate-700" />
+                <button onclick="deleteTask('${task.id}', '${task.name}')" class="ml-2 text-slate-300 active:text-red-500 px-1">
+                  刪除
+                </button>
+              </div>
+            </div>
+
+            <!-- 右側大拇指友善打卡按鈕 -->
+            <button onclick="markDoneToday('${task.id}')" 
+              class="bg-emerald-600 active:bg-emerald-700 active:scale-95 text-white font-semibold text-sm px-4 py-4 rounded-xl shadow-sm transition shrink-0">
+              完成<br/>打卡
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+  </script>
+</body>
+</html>
