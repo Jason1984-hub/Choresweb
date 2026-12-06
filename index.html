@@ -4,20 +4,28 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>家事紀錄</title>
-  <!-- 支援加到 iPhone / Android 主畫面全螢幕顯示 -->
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="家事紀錄" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen pb-24 select-none">
 
-  <!-- 頂部導覽列 -->
-  <header class="bg-white shadow-sm sticky top-0 z-10 px-4 py-3 flex justify-between items-center">
-    <h1 class="text-xl font-bold text-slate-900">家事時間紀錄</h1>
-    <button onclick="toggleAddModal()" class="bg-blue-600 text-white text-sm px-3.5 py-2 rounded-full font-medium active:scale-95 transition">
-      ＋ 新增項目
-    </button>
+  <!-- 頂部導覽列與分類篩選 -->
+  <header class="bg-white shadow-sm sticky top-0 z-10">
+    <div class="px-4 py-3 flex justify-between items-center max-w-md mx-auto">
+      <h1 class="text-xl font-bold text-slate-900">家事時間紀錄</h1>
+      <button onclick="toggleAddModal()" class="bg-blue-600 text-white text-sm px-3.5 py-2 rounded-full font-medium active:scale-95 transition">
+        ＋ 新增項目
+      </button>
+    </div>
+
+    <!-- 橫向滑動分類標籤列 -->
+    <div id="categoryTabs" class="flex gap-2 overflow-x-auto no-scrollbar px-4 pb-3 max-w-md mx-auto"></div>
   </header>
 
   <!-- 家事清單區 -->
@@ -25,23 +33,33 @@
     <div class="text-center text-slate-400 py-10">載入資料中...</div>
   </main>
 
-  <!-- 新增家事彈出視窗（手機底部抽屜式設計） -->
+  <!-- 新增家事彈出視窗 -->
   <div id="addModal" class="fixed inset-0 bg-black/50 hidden items-end justify-center z-20">
-    <div class="bg-white w-full max-w-md rounded-t-2xl p-6 space-y-4 animate-slide-up">
+    <div class="bg-white w-full max-w-md rounded-t-2xl p-6 space-y-4">
       <div class="flex justify-between items-center">
         <h2 class="text-lg font-bold">新增家事項目</h2>
-        <button onclick="toggleAddModal()" class="text-slate-400 text-2xl leading-none">&times;</button>
+        <button onclick="toggleAddModal()" class="text-slate-400 text-2xl leading-none px-2">&times;</button>
       </div>
+      
       <div>
         <label class="block text-sm text-slate-600 mb-1">家事名稱</label>
-        <input id="taskName" type="text" placeholder="例：換床單、清排水孔" 
+        <input id="taskName" type="text" placeholder="例：換床單、洗冷氣濾網" 
           class="w-full border border-slate-300 rounded-xl px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-blue-500" />
       </div>
+
+      <div>
+        <label class="block text-sm text-slate-600 mb-1">分類</label>
+        <select id="taskCategory" 
+          class="w-full border border-slate-300 rounded-xl px-4 py-3 text-base bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </select>
+      </div>
+
       <div>
         <label class="block text-sm text-slate-600 mb-1">建議間隔天數</label>
         <input id="taskCycle" type="number" inputmode="numeric" value="14" 
           class="w-full border border-slate-300 rounded-xl px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-blue-500" />
       </div>
+
       <button onclick="addTask()" 
         class="w-full bg-blue-600 text-white py-3.5 rounded-xl font-semibold text-base active:bg-blue-700">
         儲存並設為今天完成
@@ -49,12 +67,72 @@
     </div>
   </div>
 
-  <!-- Firebase SDK (使用模組化版本) -->
+  <!-- 編輯家事彈出視窗（含歷史打卡紀錄） -->
+  <div id="editModal" class="fixed inset-0 bg-black/50 hidden items-end justify-center z-20">
+    <div class="bg-white w-full max-w-md rounded-t-2xl p-6 space-y-4 max-h-[88vh] overflow-y-auto">
+      <div class="flex justify-between items-center">
+        <h2 class="text-lg font-bold">編輯家事項目</h2>
+        <button onclick="closeEditModal()" class="text-slate-400 text-2xl leading-none px-2">&times;</button>
+      </div>
+      
+      <input type="hidden" id="editTaskId" />
+
+      <div>
+        <label class="block text-sm text-slate-600 mb-1">家事名稱</label>
+        <input id="editTaskName" type="text" 
+          class="w-full border border-slate-300 rounded-xl px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-blue-500" />
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-sm text-slate-600 mb-1">分類</label>
+          <select id="editTaskCategory" 
+            class="w-full border border-slate-300 rounded-xl px-3 py-3 text-base bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-sm text-slate-600 mb-1">建議間隔天數</label>
+          <input id="editTaskCycle" type="number" inputmode="numeric" 
+            class="w-full border border-slate-300 rounded-xl px-3 py-3 text-base focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-sm text-slate-600 mb-1">上次完成日期</label>
+        <input id="editTaskLastDone" type="date" 
+          class="w-full border border-slate-300 rounded-xl px-4 py-3 text-base bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+      </div>
+
+      <!-- 歷史打卡紀錄區塊 -->
+      <div class="border-t border-slate-100 pt-3">
+        <div class="flex justify-between items-center mb-2">
+          <label class="text-sm font-semibold text-slate-700">歷史打卡紀錄</label>
+          <span id="historyCount" class="text-xs text-slate-400"></span>
+        </div>
+        <div id="editHistoryList" class="bg-slate-50 rounded-xl p-2.5 max-h-36 overflow-y-auto space-y-1.5 text-sm">
+          <!-- 由 JS 動態填入歷史日期 -->
+        </div>
+      </div>
+
+      <div class="pt-1 space-y-2">
+        <button onclick="saveEditTask()" 
+          class="w-full bg-blue-600 text-white py-3.5 rounded-xl font-semibold text-base active:bg-blue-700">
+          儲存修改
+        </button>
+        <button onclick="deleteFromEditModal()" 
+          class="w-full bg-red-50 text-red-600 py-2.5 rounded-xl font-medium text-sm active:bg-red-100">
+          刪除此家事項目
+        </button>
+      </div>
+    </div>
+  </div>
+
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
     import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
-    // 【步驟 1】請將下方替換為你自己的 Firebase 專案設定
+    // 【請務必替換為你原本的 Firebase 設定】
     const firebaseConfig = {
       apiKey: "AIzaSyDCYKIKagivMLMP5XSX4v4lRZ5FLZqWAjg",
   authDomain: "my-chores-9ce51.firebaseapp.com",
@@ -68,7 +146,29 @@
     const db = getFirestore(app);
     const tasksCol = collection(db, "chores");
 
-    // 取得台灣當地日期字串 (YYYY-MM-DD)
+    const CATEGORIES = ["全部", "浴室", "廚房", "衣物寢具", "濾網耗材", "寶寶用品", "其他"];
+    
+    const PRESET_TASKS = [
+      { name: "清理浴室排水孔", category: "浴室", cycleDays: 7 },
+      { name: "刷洗馬桶與洗手台", category: "浴室", cycleDays: 7 },
+      { name: "清潔抽油煙機濾網", category: "廚房", cycleDays: 30 },
+      { name: "洗碗機內部清潔保養", category: "廚房", cycleDays: 30 },
+      { name: "換洗床單與枕頭套", category: "衣物寢具", cycleDays: 14 },
+      { name: "洗衣機槽清洗", category: "衣物寢具", cycleDays: 30 },
+      { name: "清洗冷氣濾網", category: "濾網耗材", cycleDays: 30 },
+      { name: "清潔空氣清淨機濾網", category: "濾網耗材", cycleDays: 30 },
+      { name: "奶瓶消毒鍋除水垢", category: "寶寶用品", cycleDays: 14 },
+      { name: "清洗地墊與安撫玩具", category: "寶寶用品", cycleDays: 14 }
+    ];
+
+    let currentCategory = "全部";
+    let allTasks = [];
+
+    const categoryOptionsHtml = CATEGORIES.filter(c => c !== "全部")
+      .map(c => `<option value="${c}">${c}</option>`).join('');
+    document.getElementById('taskCategory').innerHTML = categoryOptionsHtml;
+    document.getElementById('editTaskCategory').innerHTML = categoryOptionsHtml;
+
     function getTodayStr() {
       const d = new Date();
       const offset = d.getTimezoneOffset() * 60000;
@@ -82,78 +182,292 @@
       return Math.floor((today - last) / (1000 * 60 * 60 * 24));
     }
 
-    // 即時監聽雲端資料變動並自動排序
+    // 確保歷史陣列去重並由新到舊排序
+    function normalizeHistory(task) {
+      const set = new Set(Array.isArray(task.history) ? task.history : []);
+      if (task.lastDone) set.add(task.lastDone);
+      return Array.from(set).sort((a, b) => b.localeCompare(a));
+    }
+
+    function renderCategoryTabs() {
+      const tabsEl = document.getElementById('categoryTabs');
+      tabsEl.innerHTML = CATEGORIES.map(cat => {
+        const isActive = cat === currentCategory;
+        const btnClass = isActive 
+          ? 'bg-slate-800 text-white font-semibold' 
+          : 'bg-slate-100 text-slate-600 active:bg-slate-200';
+        return `
+          <button onclick="selectCategory('${cat}')" 
+            class="px-3.5 py-1.5 rounded-full text-sm whitespace-nowrap transition shrink-0 ${btnClass}">
+            ${cat}
+          </button>
+        `;
+      }).join('');
+    }
+
+    window.selectCategory = (cat) => {
+      currentCategory = cat;
+      renderCategoryTabs();
+      renderTasks();
+    };
+
     onSnapshot(tasksCol, (snapshot) => {
       const tasks = [];
       snapshot.forEach(docSnap => {
-        tasks.push({ id: docSnap.id, ...docSnap.data() });
+        const data = docSnap.data();
+        tasks.push({ 
+          id: docSnap.id, 
+          category: data.category || "其他",
+          ...data 
+        });
       });
 
-      // 排序邏輯：逾期比例越高的排越上面
       tasks.sort((a, b) => {
         const ratioA = calcDaysAgo(a.lastDone) / (a.cycleDays || 14);
         const ratioB = calcDaysAgo(b.lastDone) / (b.cycleDays || 14);
         return ratioB - ratioA;
       });
 
-      renderTasks(tasks);
+      allTasks = tasks;
+      renderCategoryTabs();
+      renderTasks();
     });
 
-    // 掛載全域函式供 HTML 按鈕呼叫
+    // 新增視窗控制
     window.toggleAddModal = () => {
       const modal = document.getElementById('addModal');
       modal.classList.toggle('hidden');
       modal.classList.toggle('flex');
+      if (!modal.classList.contains('hidden') && currentCategory !== "全部") {
+        document.getElementById('taskCategory').value = currentCategory;
+      }
     };
 
     window.addTask = async () => {
       const nameInput = document.getElementById('taskName');
+      const categoryInput = document.getElementById('taskCategory');
       const cycleInput = document.getElementById('taskCycle');
+      
       const name = nameInput.value.trim();
+      const category = categoryInput.value;
       const cycleDays = parseInt(cycleInput.value) || 14;
       if (!name) return;
 
+      const today = getTodayStr();
       await addDoc(tasksCol, {
         name,
-        lastDone: getTodayStr(),
-        cycleDays
+        category,
+        lastDone: today,
+        cycleDays,
+        history: [today]
       });
       nameInput.value = '';
       toggleAddModal();
     };
 
-    window.markDoneToday = async (id) => {
-      await updateDoc(doc(db, "chores", id), {
-        lastDone: getTodayStr()
-      });
-    };
+    // 繪製編輯視窗內的歷史紀錄列表
+    function renderEditHistory(task) {
+      const historyListEl = document.getElementById('editHistoryList');
+      const countEl = document.getElementById('historyCount');
+      const history = normalizeHistory(task);
 
-    window.updateDate = async (id, newDate) => {
-      if (!newDate) return;
-      await updateDoc(doc(db, "chores", id), {
-        lastDone: newDate
-      });
-    };
+      countEl.textContent = `共 ${history.length} 次`;
 
-    window.deleteTask = async (id, name) => {
-      if (!confirm(`確定要刪除「${name}」嗎？`)) return;
-      await deleteDoc(doc(db, "chores", id));
-    };
-
-    function renderTasks(tasks) {
-      const listEl = document.getElementById('taskList');
-      if (tasks.length === 0) {
-        listEl.innerHTML = '<div class="text-center text-slate-400 py-10">目前沒有項目，點右上角新增吧！</div>';
+      if (history.length === 0) {
+        historyListEl.innerHTML = `<div class="text-slate-400 text-center py-2 text-xs">尚無歷史紀錄</div>`;
         return;
       }
 
-      listEl.innerHTML = tasks.map(task => {
+      historyListEl.innerHTML = history.map((dateStr, idx) => {
+        // 計算與前一次的實際間隔天數
+        let intervalText = '';
+        if (idx < history.length - 1) {
+          const d1 = new Date(dateStr + "T00:00:00");
+          const d2 = new Date(history[idx + 1] + "T00:00:00");
+          const diff = Math.round((d1 - d2) / (1000 * 60 * 60 * 24));
+          intervalText = `<span class="text-xs text-slate-400 ml-2">間隔 ${diff} 天</span>`;
+        } else {
+          intervalText = `<span class="text-xs text-slate-400 ml-2">首次紀錄</span>`;
+        }
+
+        return `
+          <div class="flex justify-between items-center bg-white px-3 py-1.5 rounded-lg border border-slate-100">
+            <div>
+              <span class="font-medium text-slate-700">${dateStr}</span>
+              ${intervalText}
+            </div>
+            ${history.length > 1 ? `
+              <button onclick="removeHistoryEntry('${task.id}', '${dateStr}')" 
+                class="text-slate-300 active:text-red-500 px-1.5 text-base leading-none" title="移除此筆紀錄">
+                &times;
+              </button>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    // 編輯視窗控制
+    window.openEditModal = (id) => {
+      const task = allTasks.find(t => t.id === id);
+      if (!task) return;
+
+      document.getElementById('editTaskId').value = task.id;
+      document.getElementById('editTaskName').value = task.name;
+      document.getElementById('editTaskCategory').value = task.category || "其他";
+      document.getElementById('editTaskCycle').value = task.cycleDays || 14;
+      document.getElementById('editTaskLastDone').value = task.lastDone || getTodayStr();
+
+      renderEditHistory(task);
+
+      const modal = document.getElementById('editModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    };
+
+    window.closeEditModal = () => {
+      const modal = document.getElementById('editModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    };
+
+    // 從歷史紀錄中刪除單筆誤按的日期
+    window.removeHistoryEntry = async (id, dateToRemove) => {
+      const task = allTasks.find(t => t.id === id);
+      if (!task) return;
+      if (!confirm(`確定要移除「${dateToRemove}」這筆歷史紀錄嗎？`)) return;
+
+      const updatedHistory = normalizeHistory(task).filter(d => d !== dateToRemove);
+      const newLastDone = updatedHistory[0] || task.lastDone;
+
+      await updateDoc(doc(db, "chores", id), {
+        history: updatedHistory,
+        lastDone: newLastDone
+      });
+
+      document.getElementById('editTaskLastDone').value = newLastDone;
+      renderEditHistory({ ...task, history: updatedHistory, lastDone: newLastDone });
+    };
+
+    window.saveEditTask = async () => {
+      const id = document.getElementById('editTaskId').value;
+      const name = document.getElementById('editTaskName').value.trim();
+      const category = document.getElementById('editTaskCategory').value;
+      const cycleDays = parseInt(document.getElementById('editTaskCycle').value) || 14;
+      const lastDone = document.getElementById('editTaskLastDone').value;
+
+      if (!id || !name) {
+        alert('請輸入家事名稱');
+        return;
+      }
+
+      const task = allTasks.find(t => t.id === id);
+      const historySet = new Set(task ? normalizeHistory(task) : []);
+      if (lastDone) historySet.add(lastDone);
+      const updatedHistory = Array.from(historySet).sort((a, b) => b.localeCompare(a));
+
+      await updateDoc(doc(db, "chores", id), {
+        name,
+        category,
+        cycleDays,
+        lastDone,
+        history: updatedHistory
+      });
+      closeEditModal();
+    };
+
+    window.deleteFromEditModal = async () => {
+      const id = document.getElementById('editTaskId').value;
+      const name = document.getElementById('editTaskName').value;
+      if (!id) return;
+      if (!confirm(`確定要刪除「${name}」嗎？`)) return;
+      
+      await deleteDoc(doc(db, "chores", id));
+      closeEditModal();
+    };
+
+    // 一鍵匯入預設清單
+    window.importPresets = async () => {
+      if (!confirm('確定要一鍵匯入 10 項常見家事範本嗎？（匯入後可隨時修改或刪除）')) return;
+      const today = getTodayStr();
+      for (const item of PRESET_TASKS) {
+        await addDoc(tasksCol, {
+          name: item.name,
+          category: item.category,
+          lastDone: today,
+          cycleDays: item.cycleDays,
+          history: [today]
+        });
+      }
+    };
+
+    // 點擊完成打卡：更新上次日期並寫入歷史紀錄
+    window.markDoneToday = async (id) => {
+      const task = allTasks.find(t => t.id === id);
+      const today = getTodayStr();
+      const historySet = new Set(task ? normalizeHistory(task) : []);
+      historySet.add(today);
+      const updatedHistory = Array.from(historySet).sort((a, b) => b.localeCompare(a));
+
+      await updateDoc(doc(db, "chores", id), {
+        lastDone: today,
+        history: updatedHistory
+      });
+    };
+
+    // 直接修改卡片上的日期：同步加入歷史紀錄
+    window.updateDate = async (id, newDate) => {
+      if (!newDate) return;
+      const task = allTasks.find(t => t.id === id);
+      const historySet = new Set(task ? normalizeHistory(task) : []);
+      historySet.add(newDate);
+      const updatedHistory = Array.from(historySet).sort((a, b) => b.localeCompare(a));
+
+      await updateDoc(doc(db, "chores", id), {
+        lastDone: newDate,
+        history: updatedHistory
+      });
+    };
+
+    window.updateCategory = async (id, newCat) => {
+      await updateDoc(doc(db, "chores", id), {
+        category: newCat
+      });
+    };
+
+    function renderTasks() {
+      const listEl = document.getElementById('taskList');
+      
+      if (allTasks.length === 0) {
+        listEl.innerHTML = `
+          <div class="text-center py-12 space-y-4">
+            <p class="text-slate-400">目前還沒有任何家事紀錄</p>
+            <button onclick="importPresets()" 
+              class="bg-white border border-slate-300 text-slate-700 font-medium px-5 py-3 rounded-xl shadow-sm active:bg-slate-50">
+              ✨ 一鍵匯入常見家事範本（10項）
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      const filteredTasks = currentCategory === "全部" 
+        ? allTasks 
+        : allTasks.filter(t => (t.category || "其他") === currentCategory);
+
+      if (filteredTasks.length === 0) {
+        listEl.innerHTML = `<div class="text-center text-slate-400 py-10">「${currentCategory}」目前沒有項目</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filteredTasks.map(task => {
         const daysAgo = calcDaysAgo(task.lastDone);
         const isOverdue = daysAgo >= task.cycleDays;
         const isWarning = daysAgo >= task.cycleDays * 0.75;
 
         const borderClass = isOverdue ? 'border-l-4 border-red-500' : (isWarning ? 'border-l-4 border-amber-400' : 'border-l-4 border-emerald-500');
         const badgeClass = isOverdue ? 'bg-red-100 text-red-700' : (isWarning ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700');
+        const taskCat = task.category || "其他";
 
         return `
           <div class="bg-white p-4 rounded-2xl shadow-sm ${borderClass} flex items-center justify-between gap-3">
@@ -161,24 +475,32 @@
               <div class="flex items-center gap-2 mb-1">
                 <h2 class="font-bold text-base text-slate-800 truncate">${task.name}</h2>
               </div>
-              <div class="flex items-center gap-2 mb-2">
+              
+              <div class="flex items-center flex-wrap gap-1.5 mb-2">
                 <span class="text-xs px-2.5 py-0.5 rounded-full font-semibold ${badgeClass}">
                   ${daysAgo === 0 ? '今天剛做' : `已過 ${daysAgo} 天`}
                 </span>
-                <span class="text-xs text-slate-400">週期 ${task.cycleDays} 天</span>
+                <select onchange="updateCategory('${task.id}', this.value)" 
+                  class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md border-none focus:ring-1 focus:ring-blue-500">
+                  ${CATEGORIES.filter(c => c !== "全部").map(c => 
+                    `<option value="${c}" ${c === taskCat ? 'selected' : ''}>${c}</option>`
+                  ).join('')}
+                </select>
+                <span class="text-xs text-slate-400">每 ${task.cycleDays} 天</span>
               </div>
+
               <div class="flex items-center gap-1.5 text-xs text-slate-500">
                 <span>上次：</span>
                 <input type="date" value="${task.lastDone}" 
                   onchange="updateDate('${task.id}', this.value)"
                   class="bg-slate-50 border border-slate-200 rounded px-2 py-1 text-slate-700" />
-                <button onclick="deleteTask('${task.id}', '${task.name}')" class="ml-2 text-slate-300 active:text-red-500 px-1">
-                  刪除
+                <button onclick="openEditModal('${task.id}')" 
+                  class="ml-1.5 text-blue-600 bg-blue-50 active:bg-blue-100 font-medium px-2.5 py-1 rounded-md">
+                  編輯
                 </button>
               </div>
             </div>
 
-            <!-- 右側大拇指友善打卡按鈕 -->
             <button onclick="markDoneToday('${task.id}')" 
               class="bg-emerald-600 active:bg-emerald-700 active:scale-95 text-white font-semibold text-sm px-4 py-4 rounded-xl shadow-sm transition shrink-0">
               完成<br/>打卡
